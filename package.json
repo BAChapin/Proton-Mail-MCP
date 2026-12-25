@@ -1,0 +1,38 @@
+{
+  "name": "proton-mail-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for Proton Mail, via Proton Mail Bridge",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "proton-mail-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --import tsx --test \"test/*.test.ts\"",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "imapflow": "^2.15.2",
+    "mailparser": "^3.15.12",
+    "nodemailer": "^11.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^26.6.12",
+    "@types/smtp-server": "^3.5.13",
+    "smtp-server": "^3.23.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
