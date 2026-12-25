@@ -43,3 +43,14 @@ test('attachment names cannot escape the download directory', () => {
   assert.equal(safeFilename(`${'a'.repeat(300)}.pdf`).length, 150);
   assert.ok(safeFilename(`${'a'.repeat(300)}.pdf`).endsWith('.pdf'));
 });
+
+test('HTTP mode insists on HTTPS and a strong, separate login password', () => {
+  const http = { ...base, PROTONMAIL_PUBLIC_URL: 'https://mail.example.com', PROTONMAIL_LOGIN_PASSWORD: 'l'.repeat(20) };
+  assert.equal(loadConfig(http).http?.port, 3000);
+  assert.equal(loadConfig(base).http, undefined);
+  assert.throws(() => loadConfig({ ...http, PROTONMAIL_PUBLIC_URL: 'http://mail.example.com' }), /PROTONMAIL_PUBLIC_URL/);
+  assert.throws(() => loadConfig({ ...http, PROTONMAIL_PUBLIC_URL: 'https://mail.example.com/mcp' }), /scheme and host/);
+  assert.throws(() => loadConfig({ ...http, PROTONMAIL_LOGIN_PASSWORD: 'short' }), /at least 20/);
+  assert.throws(() => loadConfig({ ...http, PROTONMAIL_PASSWORD: 'l'.repeat(20) }), /must not be the Bridge/);
+  assert.throws(() => loadConfig({ ...http, PROTONMAIL_DOWNLOAD_DIR: '/tmp' }), /not your device/);
+});

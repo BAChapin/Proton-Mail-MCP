@@ -1,0 +1,4 @@
+# /etc/caddy/Caddyfile. Caddy obtains and renews the HTTPS certificate by itself.
+mail.example.com {
+	reverse_proxy 127.0.0.1:3000
+}

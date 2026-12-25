@@ -22,12 +22,14 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "express": "^5.3.0",
     "imapflow": "^2.15.2",
     "mailparser": "^3.15.12",
     "nodemailer": "^11.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.12",
     "@types/smtp-server": "^3.5.13",

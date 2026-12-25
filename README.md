@@ -7,7 +7,7 @@ Unofficial; not affiliated with Proton AG.
 ## How it works
 
 ```
-MCP client  ──stdio──  proton-mail-mcp  ──IMAP/SMTP on 127.0.0.1──  Proton Mail Bridge  ──encrypted──  Proton
+MCP client  ──stdio or HTTPS──  proton-mail-mcp  ──IMAP/SMTP on 127.0.0.1──  Proton Mail Bridge  ──encrypted──  Proton
 ```
 
 Proton Mail has no public API. [Proton Mail Bridge](https://proton.me/mail/bridge) is Proton's own app for giving local programs access: it handles sign-in and encryption and offers standard IMAP and SMTP on your machine. This server only talks to Bridge, and never sees your Proton account password.
@@ -17,10 +17,10 @@ Whatever a tool returns is passed to your MCP client, and so to the AI model it 
 ## Requirements
 
 - A paid Proton Mail plan (Bridge requires one)
-- Proton Mail Bridge, running and signed in, on the same machine as your MCP client
+- Proton Mail Bridge, running and signed in, on the same machine as this server
 - Node.js 22 or later
 
-## Setup
+## Setup on your own computer
 
 1. Build the server:
 
@@ -57,6 +57,58 @@ Whatever a tool returns is passed to your MCP client, and so to the AI model it 
    }
    ```
 
+## Setup on a server, for Claude on the web and phone
+
+This makes the server reachable over HTTPS, behind a login that only you can pass.
+
+Know what you are taking on: the machine will hold everything needed to read your mail, so anyone with root on it, or a copy of its disk or backups, can too. Use a machine that runs nothing else public, with key-only SSH.
+
+You need a Linux server and a domain name pointing at it. Open ports 80 and 443 to the internet (Claude connects from Anthropic's cloud, on 443 only) and nothing else but SSH. Never open the Bridge ports.
+
+1. Create a user and install Node.js 22+, `git`, `pass`, `gnupg`, [Caddy](https://caddyserver.com/docs/install) and [Bridge](https://proton.me/mail/bridge). Then sign in to Bridge:
+
+   ```sh
+   sudo adduser --disabled-password protonmcp
+   sudo -iu protonmcp
+
+   # Bridge needs a keychain. The key has no passphrase so that Bridge can start unattended.
+   gpg --batch --passphrase '' --quick-gen-key protonmcp default default never
+   pass init protonmcp
+
+   protonmail-bridge --cli     # then: login, info (shows the Bridge password), exit
+   ```
+
+2. Still as `protonmcp`, build this project and store the two passwords:
+
+   ```sh
+   umask 077
+   git clone https://github.com/BAChapin/Proton-Mail-MCP.git
+   cd Proton-Mail-MCP && npm install && npm run build
+   cat > ~/bridge-password     # paste the Bridge password, Enter, Ctrl-D
+   openssl rand -base64 24 | tee ~/login-password     # save this one in your password manager
+   ```
+
+3. As your admin user, install the files from [`deploy`](deploy), replacing the username and `mail.example.com`:
+
+   ```sh
+   cd /home/protonmcp/Proton-Mail-MCP/deploy     # or copy them from your own checkout
+   sudo install -m 600 proton-mail-mcp.env /etc/proton-mail-mcp.env
+   sudo install -m 644 proton-bridge.service proton-mail-mcp.service /etc/systemd/system/
+   sudo install -m 644 Caddyfile /etc/caddy/Caddyfile     # merge by hand if you already use Caddy
+   sudoedit /etc/proton-mail-mcp.env /etc/caddy/Caddyfile
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now proton-bridge proton-mail-mcp
+   sudo systemctl reload caddy
+   ```
+
+   `curl -i -X POST https://mail.example.com/mcp` should now answer `401`.
+
+4. On [claude.ai](https://claude.ai/customize/connectors), add a custom connector with the URL `https://mail.example.com/mcp`, sign-in method OAuth, automatic registration (DCR). Claude opens this server's login page; enter the login password from step 2. For Claude Code: `claude mcp add --transport http proton-mail https://mail.example.com/mcp`, then `/mcp` to sign in.
+
+Sign-ins last until 30 days without use. To sign every client out, change the login password and restart `proton-mail-mcp`. Sign-ins and failed attempts are logged: `journalctl -u proton-mail-mcp`. Stop `proton-bridge` before using `protonmail-bridge --cli` again.
+
+How the login is protected: it can only send its result to Claude or to a program on your own computer, attempts are limited to 20 per address per 15 minutes, passwords under 20 characters are refused, and tokens are stored only as keyed hashes.
+
 ## Access levels
 
 `PROTONMAIL_ACCESS` decides which tools exist at all. It starts at `read`.
@@ -86,7 +138,18 @@ No tool deletes mail permanently. Moving to Trash is as far as it goes, though P
 | `PROTONMAIL_IMAP_SECURITY`, `PROTONMAIL_SMTP_SECURITY` | `starttls` | `starttls` or `ssl`, matching Bridge's connection mode |
 | `PROTONMAIL_CERT_FILE` | none | TLS certificate exported from Bridge |
 
-Connections are always encrypted. Bridge's certificate is self-signed, so by default it is accepted unverified, on loopback addresses only. Set `PROTONMAIL_CERT_FILE` to verify it; this is required if Bridge runs on another host or in a container.
+For HTTPS mode, which is on when `PROTONMAIL_PUBLIC_URL` is set:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PROTONMAIL_PUBLIC_URL` | none | Public address without a path, such as `https://mail.example.com` |
+| `PROTONMAIL_LOGIN_PASSWORD` or `PROTONMAIL_LOGIN_PASSWORD_FILE` | required | Password for the login page, at least 20 characters |
+| `PROTONMAIL_HTTP_PORT` | `3000` | Local port for the reverse proxy; only ever bound to `127.0.0.1` |
+| `PROTONMAIL_STATE_FILE` | `~/.local/state/proton-mail-mcp/auth.json` | Where sign-ins are kept |
+
+`PROTONMAIL_DOWNLOAD_DIR` is not available in this mode.
+
+Connections to Bridge are always encrypted. Bridge's certificate is self-signed, so by default it is accepted unverified, on loopback addresses only. Set `PROTONMAIL_CERT_FILE` to verify it; this is required if Bridge runs on another host or in a container.
 
 ## Limitations
 
