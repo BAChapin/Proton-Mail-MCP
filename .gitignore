@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.env
+*.pem
+!test/other-cert.pem
+test/bridge-sim/bridge-sim
