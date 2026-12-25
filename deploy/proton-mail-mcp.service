@@ -1,0 +1,22 @@
+# /etc/systemd/system/proton-mail-mcp.service
+[Unit]
+Description=Proton Mail MCP server
+Wants=network-online.target
+After=network-online.target proton-bridge.service
+
+[Service]
+User=protonmcp
+EnvironmentFile=/etc/proton-mail-mcp.env
+ExecStart=/usr/bin/node /home/protonmcp/Proton-Mail-MCP/dist/index.js
+Restart=on-failure
+RestartSec=5
+StateDirectory=proton-mail-mcp
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

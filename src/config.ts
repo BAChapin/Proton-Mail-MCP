@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { ConnectionOptions } from 'node:tls';
 import { z } from 'zod';
 
@@ -24,7 +26,20 @@ export interface Config {
   /** Lower-case addresses or "@domain" entries. Undefined means no restriction. */
   allowedRecipients?: string[];
   downloadDir?: string;
+  /** Present when serving over HTTP rather than stdio. */
+  http?: HttpConfig;
 }
+
+export interface HttpConfig {
+  /** Address clients use, e.g. https://mail.example.com. TLS is terminated by a reverse proxy. */
+  publicUrl: URL;
+  port: number;
+  loginPassword: string;
+  stateFile: string;
+}
+
+/** The login guards the whole mailbox from the internet, so it has to be out of guessing range. */
+const MIN_LOGIN_PASSWORD = 20;
 
 const port = z.coerce.number().int().min(1).max(65535);
 const security = z.enum(['starttls', 'ssl']).default('starttls');
@@ -43,6 +58,11 @@ const envSchema = z.object({
   PROTONMAIL_ACCESS: z.enum(ACCESS_LEVELS).default('read'),
   PROTONMAIL_ALLOWED_RECIPIENTS: z.string().optional(),
   PROTONMAIL_DOWNLOAD_DIR: z.string().optional(),
+  PROTONMAIL_PUBLIC_URL: z.url({ protocol: /^https$/ }).optional(),
+  PROTONMAIL_HTTP_PORT: port.default(3000),
+  PROTONMAIL_LOGIN_PASSWORD: z.string().optional(),
+  PROTONMAIL_LOGIN_PASSWORD_FILE: z.string().optional(),
+  PROTONMAIL_STATE_FILE: z.string().default(join(homedir(), '.local', 'state', 'proton-mail-mcp', 'auth.json')),
 });
 
 function isLoopback(host: string): boolean {
@@ -68,6 +88,32 @@ function tlsOptions(host: string, certFile: string | undefined): ConnectionOptio
   return { rejectUnauthorized: false };
 }
 
+function secret(value: string | undefined, file: string | undefined): string {
+  return value ?? (file ? readFileSync(file, 'utf8').trim() : '');
+}
+
+function httpConfig(env: z.infer<typeof envSchema>, bridgePassword: string): HttpConfig | undefined {
+  if (!env.PROTONMAIL_PUBLIC_URL) return undefined;
+
+  const publicUrl = new URL(env.PROTONMAIL_PUBLIC_URL);
+  if (publicUrl.href !== `${publicUrl.origin}/`) {
+    throw new Error('PROTONMAIL_PUBLIC_URL must be only a scheme and host, such as https://mail.example.com.');
+  }
+  const loginPassword = secret(env.PROTONMAIL_LOGIN_PASSWORD, env.PROTONMAIL_LOGIN_PASSWORD_FILE);
+  if (loginPassword.length < MIN_LOGIN_PASSWORD) {
+    throw new Error(
+      `Set PROTONMAIL_LOGIN_PASSWORD or PROTONMAIL_LOGIN_PASSWORD_FILE to a random password of at least ${MIN_LOGIN_PASSWORD} characters, for example from "openssl rand -base64 24".`,
+    );
+  }
+  if (loginPassword === bridgePassword) {
+    throw new Error('The login password must not be the Bridge password.');
+  }
+  if (env.PROTONMAIL_DOWNLOAD_DIR) {
+    throw new Error('PROTONMAIL_DOWNLOAD_DIR would save files on the server, not your device. Unset it when using PROTONMAIL_PUBLIC_URL.');
+  }
+  return { publicUrl, port: env.PROTONMAIL_HTTP_PORT, loginPassword, stateFile: env.PROTONMAIL_STATE_FILE };
+}
+
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   // MCP clients often pass unset options through as empty strings.
   const present = Object.fromEntries(Object.entries(source).filter(([, value]) => value?.trim()));
@@ -77,9 +123,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   }
   const env = parsed.data;
 
-  const password =
-    env.PROTONMAIL_PASSWORD ??
-    (env.PROTONMAIL_PASSWORD_FILE ? readFileSync(env.PROTONMAIL_PASSWORD_FILE, 'utf8').trim() : '');
+  const password = secret(env.PROTONMAIL_PASSWORD, env.PROTONMAIL_PASSWORD_FILE);
   if (!password) {
     throw new Error(
       'Set PROTONMAIL_PASSWORD or PROTONMAIL_PASSWORD_FILE to the mailbox password shown in Bridge (not your Proton account password).',
@@ -112,6 +156,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     access: env.PROTONMAIL_ACCESS,
     allowedRecipients,
     downloadDir: env.PROTONMAIL_DOWNLOAD_DIR,
+    http: httpConfig(env, password),
   };
 }
 
