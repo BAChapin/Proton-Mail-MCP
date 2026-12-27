@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{csp}}">
+<meta name="viewport" content="width=device-width">
+<title>Email</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --text: var(--color-text-primary, light-dark(#141413, #faf9f5));
+    --muted: var(--color-text-secondary, light-dark(#5e5d59, #b0aea5));
+    --line: var(--color-border-primary, light-dark(#d9d7cf, #4a4a46));
+  }
+  body { margin: 0; color: var(--text); font: 1rem/1.5 var(--font-sans, system-ui, sans-serif); overflow-wrap: anywhere }
+  main { padding: 1rem }
+  h1 { font-size: 1.125rem; line-height: 1.35; margin: 0 0 .5rem }
+  p, ul { margin: 0; padding: 0 }
+  .muted, details, #attachments { color: var(--muted); font-size: .875rem }
+  summary { min-height: 1.75rem; cursor: pointer }
+  #attachments { list-style: none; display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .5rem }
+  #attachments li { border: 1px solid var(--line); border-radius: 6px; padding: .125rem .5rem }
+  #body { position: relative; margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line) }
+  /* contain: paint keeps an email's fixed or absolute content from covering the real sender above. */
+  #mail { contain: paint; overflow-x: auto }
+  #mail.html { background: #fff; color: #111; color-scheme: light; border-radius: 6px; padding: .75rem }
+  #mail.plain { white-space: pre-wrap }
+  .clipped #mail { max-height: var(--clip); overflow: hidden }
+  #notice { margin-top: .5rem }
+  button { width: 100%; min-height: 44px; margin-top: .75rem; font: inherit; color: var(--text); background: none; border: 1px solid var(--line); border-radius: 8px; cursor: pointer }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <p id="status" class="muted" role="status">Opening email…</p>
+  <article hidden>
+    <h1 id="subject"></h1>
+    <p id="from"></p>
+    <details>
+      <summary id="date"></summary>
+      <p id="recipients"></p>
+    </details>
+    <ul id="attachments" aria-label="Attachments"></ul>
+    <div id="body"><div id="mail"></div></div>
+    <p id="notice" class="muted" hidden></p>
+    <button id="expand" type="button" hidden>Show full email</button>
+  </article>
+</main>
+<script>{{purify}}</script>
+<script>{{view}}</script>
+</html>

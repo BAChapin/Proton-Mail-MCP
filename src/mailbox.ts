@@ -194,7 +194,8 @@ export class Mailbox {
       assertCurrent(ref, uidValidity);
       const message = await client.fetchOne(String(ref.uid), { source: true }, { uid: true });
       if (!message || !message.source) throw new Error(`Message ${id} no longer exists in "${ref.mailbox}".`);
-      return simpleParser(message.source);
+      // Embedded images are only wanted by the message view, which adds them itself.
+      return withText(await simpleParser(message.source, { keepCidLinks: true }));
     });
   }
 
@@ -301,6 +302,13 @@ export class Mailbox {
     }
     return results;
   }
+}
+
+/** mailparser converts HTML to text only for the simplest messages, not for HTML inside a multipart. */
+async function withText(mail: ParsedMail): Promise<ParsedMail> {
+  if (mail.text?.trim() || !mail.html) return mail;
+  const { text } = await simpleParser(`Content-Type: text/html; charset=utf-8\r\n\r\n${mail.html}`);
+  return { ...mail, text };
 }
 
 interface Moved {

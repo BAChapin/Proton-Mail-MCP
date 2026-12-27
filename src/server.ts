@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { AddressObject } from 'mailparser';
+import type { AddressObject, ParsedMail } from 'mailparser';
 import { z } from 'zod';
 import { attachmentResult } from './attachments.ts';
 import { createDraft, sendMessage } from './compose.ts';
@@ -8,6 +8,7 @@ import { allows } from './config.ts';
 import type { Config } from './config.ts';
 import { Mailbox } from './mailbox.ts';
 import type { ActionResult } from './mailbox.ts';
+import { VIEW_MIME_TYPE, VIEW_URI, emailMarkup, messageView } from './message-view.ts';
 
 const INSTRUCTIONS = `Access to the user's Proton Mail account.
 
@@ -26,6 +27,29 @@ const actionResult = (results: ActionResult[]): CallToolResult => ({
 
 const addressText = (value: AddressObject | AddressObject[] | undefined): string | undefined =>
   value && [value].flat().map(({ text }) => text).join(', ');
+
+function describeMessage(id: string, message: ParsedMail, offset: number, maxChars: number) {
+  const body = message.text ?? '';
+  const end = offset + maxChars;
+  return {
+    id,
+    date: message.date?.toISOString(),
+    from: message.from?.text,
+    reply_to: message.replyTo?.text,
+    to: addressText(message.to),
+    cc: addressText(message.cc),
+    bcc: addressText(message.bcc),
+    subject: message.subject,
+    attachments: message.attachments.map(({ filename, contentType, size }, index) => ({
+      index,
+      filename,
+      content_type: contentType,
+      size,
+    })),
+    body: body.slice(offset, end),
+    ...(end < body.length ? { truncated: true, next_offset: end, body_length: body.length } : {}),
+  };
+}
 
 const id = z.string().describe('Message id as returned by search_messages');
 const ids = z.array(id).min(1).max(100);
@@ -88,28 +112,36 @@ export function createServer(config: Config, mailbox = new Mailbox(config)): Mcp
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ id, offset, max_chars }) => {
+    async ({ id, offset, max_chars }) => json(describeMessage(id, await mailbox.read(id), offset, max_chars)),
+  );
+
+  server.registerResource(
+    'message-view',
+    VIEW_URI,
+    { description: 'Displays one email', mimeType: VIEW_MIME_TYPE },
+    messageView,
+  );
+
+  server.registerTool(
+    'show_message',
+    {
+      title: 'Show email',
+      description:
+        'Display one email to the user in the conversation, laid out as sent. Use when the user asks to see, open or show a specific email; use get_message to read mail yourself. The user sees the email, so do not repeat it. Does not mark it as read.',
+      inputSchema: { id },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      // The second key is the older spelling, which some clients still look for.
+      _meta: { ui: { resourceUri: VIEW_URI }, 'ui/resourceUri': VIEW_URI },
+    },
+    async ({ id }) => {
       const message = await mailbox.read(id);
-      const body = message.text ?? '';
-      const end = offset + max_chars;
-      return json({
-        id,
-        date: message.date?.toISOString(),
-        from: message.from?.text,
-        reply_to: message.replyTo?.text,
-        to: addressText(message.to),
-        cc: addressText(message.cc),
-        bcc: addressText(message.bcc),
-        subject: message.subject,
-        attachments: message.attachments.map(({ filename, contentType, size }, index) => ({
-          index,
-          filename,
-          content_type: contentType,
-          size,
-        })),
-        body: body.slice(offset, end),
-        ...(end < body.length ? { truncated: true, next_offset: end, body_length: body.length } : {}),
-      });
+      const summary = describeMessage(id, message, 0, 20_000);
+      const markup = emailMarkup(message);
+      return {
+        ...json(summary),
+        structuredContent: summary,
+        ...(markup ? { _meta: { 'proton-mail/email': markup } } : {}),
+      };
     },
   );
 
