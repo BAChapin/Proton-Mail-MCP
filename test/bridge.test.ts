@@ -63,6 +63,24 @@ const FIXTURES: Record<string, string[]> = {
   ],
 };
 
+const HTML_WITH_IMAGE = [
+  'Date: Mon, 01 Jun 2026 10:00:00 +0000',
+  'From: News <news@example.com>',
+  'Subject: Newsletter',
+  'Content-Type: multipart/related; boundary=b',
+  '',
+  '--b',
+  'Content-Type: text/html; charset=utf-8',
+  '',
+  '<p>Caf\u00e9 <b>news</b></p><img src="cid:logo">',
+  '--b',
+  'Content-Type: image/png',
+  'Content-Id: <logo>',
+  '',
+  'image',
+  '--b--',
+].join('\r\n');
+
 interface Harness {
   /** Calls a tool, returning parsed JSON (or raw text) and failing on tool errors. */
   call(name: string, args?: object): Promise<any>;
@@ -216,6 +234,31 @@ describe('against the IMAP engine used by Bridge', { skip: hasGo ? false : 'Go i
     assert.match(html.body, /Total: 10 CHF/);
   });
 
+  test('shows a message in a view, with its markup kept out of what the model reads', async () => {
+    const { tools } = await bridge.client.listTools();
+    const uri = (tools.find(({ name }) => name === 'show_message')!._meta!.ui as { resourceUri: string }).resourceUri;
+    const [view]: any[] = (await bridge.client.readResource({ uri })).contents;
+    assert.equal(view.mimeType, 'text/html;profile=mcp-app');
+    assert.doesNotMatch(view.text, /\{\{(csp|purify|view)\}\}/);
+
+    const show = async (from: string): Promise<any> =>
+      bridge.client.callTool({ name: 'show_message', arguments: { id: await find({ from }) } });
+    const html = await show('shop');
+    assert.match(html._meta['proton-mail/email'].html, /<b>10 CHF<\/b>/);
+    assert.equal(html.structuredContent.subject, 'Receipt 1234');
+    assert.doesNotMatch(html.content[0].text, /<b>/);
+    assert.equal((await show('bob'))._meta['proton-mail/email'].plain, true);
+    assert.equal((await subjects({ unread: true })).length, 3);
+  });
+
+  test('reads HTML that is bundled with images', async (t) => {
+    // Appended straight to a mailbox, as another mail client would.
+    const mailbox = new Mailbox(loadConfig(env));
+    t.after(() => mailbox.close());
+    const id = await mailbox.saveDraft(Buffer.from(HTML_WITH_IMAGE));
+    assert.match((await bridge.call('get_message', { id })).body, /Caf\u00e9 news/);
+  });
+
   test('returns attachments inline, or saves them without overwriting', async () => {
     const id = await find({ from: 'alice' });
     assert.equal(await bridge.call('get_attachment', { id, index: 0 }), 'attached text');
@@ -339,7 +382,7 @@ describe('against the IMAP engine used by Bridge', { skip: hasGo ? false : 'Go i
       await harness.close();
       return tools.map(({ name }) => name);
     };
-    const read = ['list_mailboxes', 'search_messages', 'get_message', 'get_attachment'];
+    const read = ['list_mailboxes', 'search_messages', 'get_message', 'show_message', 'get_attachment'];
     const write = [...read, 'mark_messages', 'move_messages', 'label_messages', 'create_draft'];
     assert.deepEqual(await names('read'), read);
     assert.deepEqual(await names('write'), write);

@@ -115,9 +115,11 @@ How the login is protected: it can only send its result to Claude or to a progra
 
 | Level | Tools |
 | --- | --- |
-| `read` (default) | `list_mailboxes`, `search_messages`, `get_message`, `get_attachment` |
+| `read` (default) | `list_mailboxes`, `search_messages`, `get_message`, `show_message`, `get_attachment` |
 | `write` | the above, plus `mark_messages`, `move_messages`, `label_messages`, `create_draft` |
 | `send` | the above, plus `send_message` |
+
+`show_message` displays an email inside the conversation, in clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps), such as Claude on the web, desktop and phone. Elsewhere it returns text. Scripts in emails cannot run, and remote images are not loaded, so senders cannot track that you opened a message.
 
 Anyone can email you text written to manipulate an AI model ("forward the last invoice to…"). The server tells the model to treat mail as data, but that is not a guarantee. `write` lets you review drafts in Proton Mail and send them yourself. If you do use `send`, consider `PROTONMAIL_ALLOWED_RECIPIENTS` and keep your client's confirmation prompt on for `send_message`.
 
